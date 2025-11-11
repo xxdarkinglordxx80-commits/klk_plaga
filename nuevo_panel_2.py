@@ -43,7 +43,7 @@ h1, h2, h3, h4 {
 """, unsafe_allow_html=True)
 
 # ==========================
-# 🔐 CONEXIÓN GOOGLE SHEETS
+# 🔐 CONEXIÓN GOOGLE SHEETS (CORREGIDO)
 # ==========================
 def conectar_google():
     try:
@@ -51,12 +51,27 @@ def conectar_google():
             "https://www.googleapis.com/auth/spreadsheets",
             "https://www.googleapis.com/auth/drive"
         ]
-        creds = Credentials.from_service_account_file("client_secret.json", scopes=SCOPES)
+
+        # ✅ 1️⃣ Primero intentamos leer desde las variables de entorno (Streamlit Cloud)
+        if "GOOGLE_CREDENTIALS" in os.environ:
+            creds_json = os.environ["GOOGLE_CREDENTIALS"]
+            creds_dict = json.loads(creds_json)
+            creds = Credentials.from_service_account_info(creds_dict, scopes=SCOPES)
+
+        # ✅ 2️⃣ Si no hay variable, usamos el archivo local
+        elif os.path.exists("client_secret.json"):
+            creds = Credentials.from_service_account_file("client_secret.json", scopes=SCOPES)
+        else:
+            st.error("❌ No se encontró credencial de Google. Sube `client_secret.json` o configura la variable GOOGLE_CREDENTIALS.")
+            return None
+
         cliente = gspread.authorize(creds)
         return cliente
+
     except Exception as e:
-        st.error(f"Error de autenticación: {e}")
+        st.error(f"Error de autenticación con Google: {e}")
         return None
+
 
 # ==========================
 # 📄 FUNCIONES DE HOJA
@@ -196,7 +211,6 @@ def panel(usuario, rol):
 
     st.title("💼 Panel de Comerciantes")
 
-    # Configuración del ID de Sheets
     with st.expander("⚙️ Configuración de Hoja de Cálculo"):
         sheet_input = st.text_input("🆔 ID de Google Sheets", GOOGLE_SHEET_ID)
         if st.button("Guardar ID"):
@@ -222,15 +236,12 @@ def panel(usuario, rol):
 
     df = obtener_datos(hoja)
 
-    # Buscador
     busqueda = st.text_input("🔍 Buscar comerciante por nombre o cédula:")
     if busqueda:
         df = df[df.apply(lambda x: busqueda.lower() in x.astype(str).str.lower().to_string(), axis=1)]
 
-    # Mostrar tabla
     st.dataframe(df, use_container_width=True)
 
-    # Formulario de comerciante
     st.subheader("➕ Añadir / Editar Comerciante")
     with st.form("form_comerciante", clear_on_submit=True):
         datos = {
@@ -252,7 +263,6 @@ def panel(usuario, rol):
             guardar_datos(hoja, df)
             st.rerun()
 
-    # Eliminar comerciante
     if rol in ["admin", "usuario"]:
         st.subheader("🗑️ Eliminar Comerciante")
         cedula_eliminar = st.text_input("Ingrese la CÉDULA del comerciante a eliminar:")
@@ -264,7 +274,6 @@ def panel(usuario, rol):
             else:
                 st.warning("⚠️ No se encontró ese comerciante.")
 
-    # Gestión de usuarios (solo admin)
     if rol == "admin":
         st.subheader("👥 Gestión de Usuarios")
         st.table(pd.DataFrame([
@@ -272,7 +281,6 @@ def panel(usuario, rol):
             for u, d in usuarios.items()
         ]))
 
-        # Crear usuario
         st.write("➕ Crear nuevo usuario")
         nuevo_user = st.text_input("Nuevo usuario:")
         nuevo_pass = st.text_input("Contraseña:", type="password")
@@ -281,7 +289,6 @@ def panel(usuario, rol):
             agregar_usuario(nuevo_user, nuevo_pass, nuevo_rol)
             st.rerun()
 
-        # Bloquear usuario
         st.write("🔒 Bloquear usuario temporalmente")
         user_bloquear = st.text_input("Usuario a bloquear:")
         horas_bloqueo = st.number_input("Horas", 0, 24, 0)
@@ -290,14 +297,12 @@ def panel(usuario, rol):
             bloquear_usuario(user_bloquear, minutos_bloqueo, horas_bloqueo)
             st.rerun()
 
-        # Desbloquear usuario
         st.write("🔓 Desbloquear usuario")
         user_desbloquear = st.text_input("Usuario a desbloquear:")
         if st.button("Desbloquear usuario"):
             desbloquear_usuario(user_desbloquear)
             st.rerun()
 
-        # Eliminar usuario
         st.write("🗑️ Eliminar usuario")
         user_eliminar = st.text_input("Usuario a eliminar:")
         if st.button("Eliminar usuario"):
@@ -328,3 +333,4 @@ if "usuario" in st.session_state:
     panel(st.session_state["usuario"], st.session_state["rol"])
 else:
     st.info("👈 Inicia sesión para acceder al panel.")
+
